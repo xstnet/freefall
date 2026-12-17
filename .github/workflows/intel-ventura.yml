@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
   MACOSX_DEPLOYMENT_TARGET: "13.3"
   CFLAGS: "-arch x86_64 -mmacosx-version-min=13.3"
   CXXFLAGS: "-arch x86_64 -mmacosx-version-min=13.3"
@@ -24,7 +24,8 @@ env:
 
 jobs:
   dmg:
-    runs-on: macos-15-intel
+    # macos-15-intel aborts during SwiftUI Canvas rendering (runner-images#15251).
+    runs-on: macos-26-intel
     timeout-minutes: 120
     defaults:
       run:
@@ -37,14 +38,14 @@ jobs:
         with:
           python-version: "3.13"
           architecture: x64
-      # Inventory: actions/runner-images, images/macos/macos-15-Readme.md#xcode
+      # Inventory: actions/runner-images, images/macos/macos-26-Readme.md#xcode
       - name: Verify Intel host and pinned Xcode
         run: |
           mkdir -p build/intel-ventura/logs
           test "$(uname -m)" = x86_64
           test -d "$DEVELOPER_DIR"
           xcodebuild -version | tee build/intel-ventura/logs/xcode.txt
-          xcodebuild -version | grep -Fx 'Xcode 16.4'
+          xcodebuild -version | grep -Fx 'Xcode 26.6'
           xcrun swift --version | tee build/intel-ventura/logs/swift-version.txt
       - name: Install pinned Rust with runner rustup
         run: |

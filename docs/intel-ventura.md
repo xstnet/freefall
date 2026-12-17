@@ -15,6 +15,8 @@
 
 - Intel 版禁止应用内自动更新；后续版本须从本分支成功构建手动下载，避免安装其他架构的更新包。
 - 首版未打包 `local-stt`（ONNX 本地语音识别引擎）。文字输入和 Demo 可用于最初验证；外部 Whisper 服务等语音路径另行测试。
-- CI 在 macOS 15 Intel 构建并自测，静态审计逐个检查 Mach-O 的 x86_64 slice、最低系统版本不高于 13.3，以及动态库和 LC_RPATH 是否引用构建机路径。它不能代替 Ventura 真机上的截图、权限和输入测试。
+- CI 在 macOS 26 Intel 构建并自测，静态审计逐个检查 Mach-O 的 x86_64 slice、最低系统版本不高于 13.3，以及动态库和 LC_RPATH 是否引用构建机路径。它不能代替 Ventura 真机上的截图、权限和输入测试。
 
-工作流固定 Xcode 16.4，路径为 `/Applications/Xcode_16.4.app/Contents/Developer`；当前 [官方 Intel runner 清单](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-Readme.md#xcode)列有此版本，运行时也会校验。工作流只在本分支 push 或手动触发，token 只读，不发布 Release；失败诊断保留 7 天。
+工作流固定 Xcode 26.6，路径为 `/Applications/Xcode_26.6.app/Contents/Developer`；当前 [官方 Intel runner 清单](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md#xcode)列有此版本，运行时也会校验。工作流只在本分支 push 或手动触发，token 只读，不发布 Release；失败诊断保留 7 天。
+
+构建环境选择 macOS 26 Intel，是因为 macOS 15 Intel runner 的虚拟 GPU 在 SwiftUI Canvas 上触发 Metal 断言（[runner-images#15251](https://github.com/actions/runner-images/issues/15251)）。部署目标仍为13.3，测试保持完整。
