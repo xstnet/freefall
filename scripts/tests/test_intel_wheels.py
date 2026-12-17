@@ -1,6 +1,9 @@
 """Exercise the Intel packaging boundary without network or compilers."""
 
 import io
+import base64
+import csv
+import hashlib
 import json
 import sys
 import tarfile
@@ -14,6 +17,42 @@ import intel_wheels as intel  # noqa: E402
 
 
 class IntelWheelTests(unittest.TestCase):
+    def test_sbom_keeps_component_graph_and_hashes_while_remapping_local_ids(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            runtime = root / "runtime"
+            build = root / "home/build"
+            dist = runtime / "lib/python3.13/site-packages/cryptography-51.0.1.dist-info"
+            sbom = dist / "sboms/cryptography-rust.cyclonedx.json"
+            sbom.parent.mkdir(parents=True)
+            ref = f"path+file://{build}/src/rust#crypto@51.0.1"
+            data = {
+                "components": [
+                    {"bom-ref": ref, "version": "51.0.1", "hashes": [{"alg": "SHA-256", "content": "a" * 64}]}
+                ],
+                "dependencies": [{"ref": ref, "dependsOn": ["registry+https://crates.io#lib@1.0"]}],
+            }
+            sbom.write_text(json.dumps(data))
+            relative = sbom.relative_to(dist.parent).as_posix()
+            record = dist / "RECORD"
+            with record.open("w", newline="") as output:
+                csv.writer(output).writerows([[relative, "sha256=old", "0"], ["other.py", "sha256=unchanged", "12"]])
+            changes = intel.normalize_build_sboms(runtime, build, root / "home")
+            mapped = json.loads(sbom.read_text())
+            component = mapped["components"][0]
+            self.assertEqual(component["bom-ref"], mapped["dependencies"][0]["ref"])
+            self.assertEqual(component["hashes"], data["components"][0]["hashes"])
+            self.assertEqual(component["version"], "51.0.1")
+            self.assertEqual(component["bom-ref"], "path+file:///freefall-build/src/rust#crypto@51.0.1")
+            self.assertNotIn(str(root), sbom.read_text())
+            self.assertEqual(len(changes), 1)
+            with record.open(newline="") as stream:
+                rows = list(csv.reader(stream))
+            expected = base64.urlsafe_b64encode(hashlib.sha256(sbom.read_bytes()).digest()).decode().rstrip("=")
+            self.assertEqual(rows[0], [relative, "sha256=" + expected, str(sbom.stat().st_size)])
+            self.assertEqual(rows[1], ["other.py", "sha256=unchanged", "12"])
+            self.assertEqual(intel.normalize_build_sboms(runtime, build, root / "home"), [])
+
     def test_only_nonexistent_vendor_rpaths_are_removed(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

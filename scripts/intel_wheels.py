@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import hashlib
+import base64
+import csv
 import os
 import shutil
 import subprocess
@@ -30,6 +32,58 @@ MATURIN_HASHES = (
     "f3306078070c1508fd715b9116070cbcaff5959024272a9f1e6f5cb29768b86c",
 )
 TARGET = "13.3"
+
+
+def normalize_build_sboms(runtime: Path, build_root: Path, build_home: Path) -> list[dict[str, str]]:
+    """Keep Cargo's complete SBOM, mapping local package IDs consistently.
+
+    Maturin's SBOM includes path+file:// IDs for workspace crates. These are
+    build metadata, not runtime file locations. Components and dependency
+    references must receive the same mapping, and RECORD must match the file.
+    """
+    mappings = [(str(build_root.resolve()), "/freefall-build"), (str(build_home.resolve()), "/build-home")]
+
+    def normalized(value):
+        if isinstance(value, str):
+            for source, destination in mappings:
+                value = value.replace(source, destination)
+            return value
+        if isinstance(value, list):
+            return [normalized(item) for item in value]
+        if isinstance(value, dict):
+            result = {normalized(key): normalized(item) for key, item in value.items()}
+            if len(result) != len(value):
+                raise ValueError("SBOM path mapping would merge distinct keys")
+            return result
+        return value
+
+    changes = []
+    for sbom in sorted(runtime.glob("lib/python*/site-packages/cryptography-*.dist-info/sboms/*.json")):
+        before = sbom.read_bytes()
+        data = json.loads(before)
+        mapped = normalized(data)
+        if data == mapped:
+            continue
+        sbom.write_text(json.dumps(mapped, indent=2) + "\n", encoding="utf-8")
+        record = sbom.parents[1] / "RECORD"
+        site = record.parent.parent
+        relative = sbom.relative_to(site).as_posix()
+        digest = base64.urlsafe_b64encode(hashlib.sha256(sbom.read_bytes()).digest()).decode().rstrip("=")
+        with record.open(newline="", encoding="utf-8") as stream:
+            rows = list(csv.reader(stream))
+        found = False
+        for row in rows:
+            if row[0] == relative:
+                row[1:] = ["sha256=" + digest, str(sbom.stat().st_size)]
+                found = True
+        if not found:
+            raise ValueError(f"SBOM missing from package RECORD: {relative}")
+        with record.open("w", newline="", encoding="utf-8") as stream:
+            csv.writer(stream).writerows(rows)
+        changes.append(
+            {"file": relative, "sha256_before": hashlib.sha256(before).hexdigest(), "sha256_after": sha256(sbom)}
+        )
+    return changes
 
 
 def remove_unused_build_rpaths(runtime: Path) -> list[dict[str, str]]:
