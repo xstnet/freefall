@@ -20,3 +20,5 @@
 工作流固定 Xcode 26.6，路径为 `/Applications/Xcode_26.6.app/Contents/Developer`；当前 [官方 Intel runner 清单](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md#xcode)列有此版本，运行时也会校验。工作流只在本分支 push 或手动触发，token 只读，不发布 Release；失败诊断保留 7 天。
 
 构建环境选择 macOS 26 Intel，是因为 macOS 15 Intel runner 的虚拟 GPU 在 SwiftUI Canvas 上触发 Metal 断言（[runner-images#15251](https://github.com/actions/runner-images/issues/15251)）。部署目标仍为13.3，测试保持完整。
+
+Swift 测试全部串行执行，保留原断言。并行 UI 用例会在慢速虚拟机上争用主线程，导致绘图寿命和模拟音频的等待窗口超时。

@@ -52,10 +52,13 @@ jobs:
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
           rustup default "$RUST_TOOLCHAIN"
       - name: Swift build and tests
+        timeout-minutes: 20
         run: |
           set -o pipefail
           swift build --package-path app 2>&1 | tee build/intel-ventura/logs/swift-build.txt
-          swift test --package-path app 2>&1 | tee build/intel-ventura/logs/swift-test.txt
+          # Shared AppKit state and wall-clock drawing/audio tests need an uncontented main actor.
+          # Run every test with its original assertions; application concurrency tests remain intact.
+          swift test --package-path app --no-parallel 2>&1 | tee build/intel-ventura/logs/swift-test.txt
       - name: Standard library packaging tests
         run: |
           set -o pipefail
