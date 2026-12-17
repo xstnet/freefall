@@ -468,11 +468,13 @@ def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
 
     relocations = []
     sbom_mappings = []
+    app_rpath_mappings = []
     if INTEL:
-        from intel_wheels import normalize_build_sboms, remove_unused_build_rpaths
+        from intel_wheels import normalize_build_sboms, remove_unused_build_rpaths, remove_unused_toolchain_rpaths
 
         sbom_mappings = normalize_build_sboms(brain / "python", root, Path.home())
         relocations = remove_unused_build_rpaths(brain / "python")
+        app_rpath_mappings = remove_unused_toolchain_rpaths(app)
     prune(brain / "python")
     # Byte-compile once at build time. unchecked-hash: the cache stays valid
     # wherever the app is copied, and the brain runs with -B so it never
@@ -516,6 +518,7 @@ def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
     if INTEL:
         manifest["relocations"] = relocations
         manifest["sbom_path_mappings"] = sbom_mappings
+        manifest["app_rpath_mappings"] = app_rpath_mappings
     (brain / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     shutil.rmtree(work, ignore_errors=True)  # manifest.json keeps what the pip report said
     smoke(py)

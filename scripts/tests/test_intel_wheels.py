@@ -17,6 +17,32 @@ import intel_wheels as intel  # noqa: E402
 
 
 class IntelWheelTests(unittest.TestCase):
+    def test_toolchain_rpath_is_removed_only_without_rpath_dependencies(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory)
+            compiler = (
+                "/Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
+            )
+            rpath = str(Path(compiler).parents[1] / "lib/swift-6.2/macosx")
+            output = (
+                "Load command 0\n cmd LC_BUILD_VERSION\n platform 1\n minos 13.3\n"
+                "Load command 1\n cmd LC_LOAD_DYLIB\n name /usr/lib/swift/libswiftCore.dylib (offset 24)\n"
+                f"Load command 2\n cmd LC_RPATH\n path {rpath} (offset 12)\n"
+            )
+
+            def run(command, **kwargs):
+                return type("Result", (), {"stdout": compiler if command[0] == "xcrun" else output})()
+
+            with patch.object(intel.subprocess, "run", side_effect=run) as tool:
+                changes = intel.remove_unused_toolchain_rpaths(app)
+                self.assertEqual(changes[0]["file"], "Contents/MacOS/Freefall")
+                self.assertIn("-delete_rpath", tool.call_args_list[-1].args[0])
+            output = output.replace("/usr/lib/swift/libswiftCore.dylib", "@rpath/libswiftCompatibilitySpan.dylib")
+            with patch.object(intel.subprocess, "run", side_effect=run) as tool:
+                with self.assertRaisesRegex(SystemExit, "needs a bundled Swift compatibility library"):
+                    intel.remove_unused_toolchain_rpaths(app)
+                self.assertEqual(tool.call_count, 2)
+
     def test_sbom_keeps_component_graph_and_hashes_while_remapping_local_ids(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

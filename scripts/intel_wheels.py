@@ -34,6 +34,39 @@ MATURIN_HASHES = (
 TARGET = "13.3"
 
 
+def remove_unused_toolchain_rpaths(app: Path) -> list[dict[str, str]]:
+    """Do not ship Swift's build-tool search directory with a system-only app."""
+    from check_macos_target import parse_load_commands
+
+    executable = app / "Contents/MacOS/Freefall"
+    details = parse_load_commands(
+        subprocess.run(
+            ["/usr/bin/otool", "-arch", "x86_64", "-l", str(executable)],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+    )
+    compiler = Path(
+        subprocess.run(["xcrun", "--find", "swiftc"], check=True, capture_output=True, text=True).stdout.strip()
+    )
+    toolchain_lib = compiler.resolve().parents[1] / "lib"
+    changes = []
+    for path in details["rpaths"]:
+        if not path.startswith("/") or not Path(path).resolve().is_relative_to(toolchain_lib):
+            continue
+        if any(dependency.startswith("@rpath/") for dependency in details["dependencies"]):
+            raise SystemExit("error: app needs a bundled Swift compatibility library before removing toolchain RPATH")
+        subprocess.run(["/usr/bin/install_name_tool", "-delete_rpath", path, str(executable)], check=True)
+        changes.append(
+            {
+                "file": executable.relative_to(app).as_posix(),
+                "removed_rpath_sha256": hashlib.sha256(path.encode()).hexdigest(),
+            }
+        )
+    return changes
+
+
 def normalize_build_sboms(runtime: Path, build_root: Path, build_home: Path) -> list[dict[str, str]]:
     """Keep Cargo's complete SBOM, mapping local package IDs consistently.
 

@@ -116,5 +116,7 @@ jobs:
             build/intel-ventura/python-tests.xml
             build/intel-ventura/macos-target-audit.json
             build/dmg/check/
+            dist/Freefall.dmg
+            dist/SHA256SUMS
           if-no-files-found: warn
           retention-days: 7
