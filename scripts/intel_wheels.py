@@ -185,7 +185,7 @@ def prepare(py: Path, work: Path, pins: dict[str, str], lock_path: Path, env: di
         check=True,
     )
     subprocess.run(["make", "-j4"], cwd=source, env=openssl_env, check=True)
-    subprocess.run(["make", "install_sw", f"DESTDIR={work / 'openssl-stage'}"], cwd=source, env=build_env, check=True)
+    subprocess.run(["make", "install_sw", f"DESTDIR={work / 'openssl-stage'}"], cwd=source, env=openssl_env, check=True)
     build_env["OPENSSL_DIR"] = str(work / "openssl-stage/freefall/openssl")
 
     crypto_source = work / f"cryptography-{CRYPTO_VERSION}.tar.gz"
@@ -208,7 +208,7 @@ def prepare(py: Path, work: Path, pins: dict[str, str], lock_path: Path, env: di
             "-r",
             str(build_lock),
         ],
-        env=openssl_env,
+        env=build_env,
         check=True,
     )
     subprocess.run(
