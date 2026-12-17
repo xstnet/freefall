@@ -28,6 +28,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import plistlib
 import re
 import shutil
@@ -47,12 +48,20 @@ RUNTIME = {
     "asset": "cpython-3.13.18+20261124-aarch64-apple-darwin-install_only_stripped.tar.gz",
     "sha256": "296f0903cccda15a5c9d3d8393cd2204718aeffd9b095a00f812d75c7b1c0967",
 }
+INTEL = sys.platform == "darwin" and platform.machine() == "x86_64"
+if INTEL:
+    RUNTIME = {
+        "python": "3.13.18",
+        "release": "20261124",
+        "asset": "cpython-3.13.18+20261124-x86_64-apple-darwin-install_only_stripped.tar.gz",
+        "sha256": "bb16e167ec9e38368118ce3e43ba2c7852fea2cdba16e1852555a8997747f78a",
+    }
 RUNTIME_URL = (
     "https://github.com/astral-sh/python-build-standalone/releases/download/"
     f"{RUNTIME['release']}/{RUNTIME['asset'].replace('+', '%2B')}"
 )
 
-LOCK = ROOT / "scripts" / "brain-lock.txt"  # every wheel the brain installs, by SHA-256
+LOCK = ROOT / "scripts" / ("brain-lock-intel.txt" if INTEL else "brain-lock.txt")
 # The Windows MSI's brain (clients/windows/packaging/build-msi.ps1): base
 # dependencies only, for the python.org embeddable Python's minor version.
 WINDOWS_LOCK = ROOT / "scripts" / "brain-lock-windows.txt"
@@ -135,7 +144,7 @@ def _norm(name: str) -> str:
 
 # Extras the DMG brain ships with. local-stt: on-device speech (public #115);
 # shipped here, hashed in the lock, so nothing installs packages at runtime.
-BRAIN_EXTRAS = ("local-stt",)
+BRAIN_EXTRAS = () if INTEL else ("local-stt",)
 # What each shipped extra must import in the staged brain (smoke): a broken
 # speech engine then fails the build instead of the first on-device request.
 EXTRA_IMPORTS = {"local-stt": ("onnxruntime", "onnx_asr", "numpy")}
@@ -243,7 +252,7 @@ def check_lock(lock: dict[str, tuple[str, list[str]]], pins: dict[str, str], nam
 # Each hash lock: file, uv's --python-platform, sys.platform for the markers,
 # the extras it ships, and the Python minor version it installs into.
 TARGETS = {
-    "macos": (LOCK, "aarch64-apple-darwin", "darwin", BRAIN_EXTRAS, PY_MINOR),
+    "macos": (LOCK, "x86_64-apple-darwin" if INTEL else "aarch64-apple-darwin", "darwin", BRAIN_EXTRAS, PY_MINOR),
     "windows": (WINDOWS_LOCK, "x86_64-pc-windows-msvc", "win32", (), WINDOWS_PY_MINOR),
 }
 
@@ -430,18 +439,22 @@ def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
         if out.returncode != 0:
             raise SystemExit(f"error: pip could not {what}:\n{out.stdout[-2000:]}{out.stderr[-4000:]}")
 
+    locked_source = ["--index-url", INDEX_URL, "-r", str(LOCK)]
+    if INTEL:
+        from intel_wheels import prepare
+
+        wheelhouse, built_lock = prepare(py, work, pins, LOCK, env)
+        locked_source = ["--no-index", "--find-links", str(wheelhouse), "-r", str(built_lock)]
+        shutil.copy2(work / "intel-build-provenance.json", brain / "intel-build-provenance.json")
     pip(
         common
         + [
             "--require-hashes",
             "--only-binary",
             ":all:",
-            "--index-url",
-            INDEX_URL,
             "--report",
             str(report_path),
-            "-r",
-            str(LOCK),
+            *locked_source,
         ],
         "install the locked wheels",
     )

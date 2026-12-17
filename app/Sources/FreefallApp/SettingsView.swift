@@ -212,7 +212,7 @@ struct SettingsView: View {
                 Picker("Key", selection: $keyAccount) {
                     ForEach(BrainLaunch.keyAccounts, id: \.self) { Text($0).font(T.mono) }
                 }
-                .onChange(of: keyAccount) { _, _ in
+                .onChange(of: keyAccount) { _ in
                     keyDraft = KeychainDraft()
                 }
                 if KeychainStore.has(account: keyAccount) && !keyDraft.replacing {
@@ -389,7 +389,7 @@ struct SettingsView: View {
                     Text("OpenAI (cloud)").tag(SpeechSettings.Engine.openai)
                 }
                 .disabled(!state.voiceOn)
-                .onChange(of: state.voiceEngine) { _, _ in state.voiceName = "" }
+                .onChange(of: state.voiceEngine) { _ in state.voiceName = "" }
                 Picker("Voice", selection: $state.voiceName) {
                     Text("Default").tag("")
                     if state.voiceEngine == .system {
@@ -441,6 +441,10 @@ struct SettingsView: View {
                     Text("Asks GitHub for a newer signed release and only tells you; nothing downloads without your OK. Off: Freefall checks only when you pick Check for Updates in the menu-bar icon's right-click menu.")
                         .font(T.callout).foregroundStyle(P.ink2)
                 }
+            }
+            .disabled(!UpdateController.supportsOfficialUpdates)
+            if !UpdateController.supportsOfficialUpdates {
+                Text(UpdateController.intelUpdateNotice).font(T.callout).foregroundStyle(P.ink2)
             }
         }
         .onAppear {

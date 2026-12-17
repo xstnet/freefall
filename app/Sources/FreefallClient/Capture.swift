@@ -249,6 +249,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         // only frames captured after the switch (and of the new size) are
         // used, so no frame is masked or mapped with the other geometry.
         regionPending = true
+        snapshotGeneration &+= 1
         s.updateConfiguration(configuration(for: next)) { [weak self] error in
             guard let self else { return }
             let applied = mach_absolute_time()
@@ -329,8 +330,11 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
                 else { return }
                 let me = ProcessInfo.processInfo.processIdentifier
                 let filter = Self.displayFilter(d, content: content, includeOwn: includeOwn, me: me)
-                try? await s.updateContentFilter(filter)
-                self.queue.async { self.snapshotFilter = filter }  // quiet-stream snapshots see the same windows
+                do { try await s.updateContentFilter(filter) } catch { return }
+                self.queue.async {
+                    self.snapshotGeneration &+= 1
+                    self.snapshotFilter = filter  // quiet-stream snapshots see the same windows
+                }
             }
         }
     }
@@ -343,6 +347,8 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         queue.async { [self] in
             watchdog?.cancel()
             watchdog = nil
+            fallbackSnapshot?.cancel()
+            fallbackSnapshot = nil
         }
         let s = stream
         stream = nil
@@ -421,14 +427,27 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
     /// When the stream last called back (session clock).
     var lastCallback: Double = -1
     var snapshotPending = false
+    // A snapshot can outlive a same-sized crop move or a filter replacement.
+    // Dimensions alone cannot prove that its pixels use today's coordinates.
+    var snapshotGeneration: UInt64 = 0
+    var fallbackSnapshot: StreamSnapshot?
     var watchdog: DispatchSourceTimer?
     /// The stream's current content filter, for `snapshot`.
     var snapshotFilter: SCContentFilter?
     /// One fresh picture with the stream's own filter and `cfg`, or nil.
     /// Replaceable in tests.
     lazy var snapshot: (SCStreamConfiguration, @escaping (CVPixelBuffer?) -> Void) -> Void = { [weak self] cfg, done in
-        guard let filter = self?.snapshotFilter else { return done(nil) }
-        SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: cfg) { sb, _ in done(sb?.imageBuffer) }
+        guard let self, !self.stopped, let filter = self.snapshotFilter else { return done(nil) }
+        if #available(macOS 14.0, *) {
+            SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: cfg) { sb, _ in done(sb?.imageBuffer) }
+        } else {
+            let request = StreamSnapshot(queue: self.queue) { [weak self] pb in
+                self?.fallbackSnapshot = nil
+                done(pb)
+            }
+            self.fallbackSnapshot = request
+            request.start(filter: filter, configuration: cfg)
+        }
     }
 
     /// ScreenCaptureKit can stop calling back on a quiet display (a still
@@ -443,12 +462,14 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate {
         let asked = clock.now()
         guard asked - lastCallback >= options.heartbeat, asked - lastSent >= options.heartbeat else { return }
         snapshotPending = true
+        let generation = snapshotGeneration
         snapshot(configuration(for: display)) { [weak self] pb in
             guard let self else { return }
             self.queue.async {
                 self.snapshotPending = false
                 // A stream callback since speaks for the screen itself.
-                guard let pb, !self.stopped, self.lastCallback < asked else { return }
+                guard let pb, !self.stopped, self.lastCallback < asked,
+                      generation == self.snapshotGeneration else { return }
                 // The pixels were taken after `asked`: that is the earliest they can date from.
                 self.process(pb, status: nil, displayTime: nil, captured: asked)
             }

@@ -19,6 +19,17 @@ final class UpdateController: NSObject {
         case installing
     }
 
+    // The official update channel distributes Apple Silicon builds only.
+    // Keep this a compile-time gate, including on newer Intel macOS versions.
+    static var supportsOfficialUpdates: Bool {
+        #if arch(x86_64)
+        return false
+        #else
+        return true
+        #endif
+    }
+    static let intelUpdateNotice = "Updates are disabled in this experimental Intel build. Official updates are for Apple Silicon only. Install Intel builds manually."
+
     let state: AppState
     let installer: UpdateInstaller
     let appURL: URL
@@ -51,6 +62,7 @@ final class UpdateController: NSObject {
     /// On launch: count the launch of a just-installed build, watch its brain,
     /// and start the daily timer (which does nothing while the setting is off).
     func start() {
+        guard Self.supportsOfficialUpdates else { return }
         installer.recordLaunch(version: current)
         state.brainHealth = { [weak self] ok in self?.brainResult(ok: ok) }
         timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.dailyTick() }
@@ -60,6 +72,7 @@ final class UpdateController: NSObject {
     var lastCheck: Date? { state.defaults.object(forKey: "updateLastCheck") as? Date }
 
     func dailyTick() {
+        guard Self.supportsOfficialUpdates else { return }
         guard phase == .idle,
               UpdateCheck.shouldCheck(.daily, dailyOptIn: state.updateDaily, lastCheck: lastCheck) else { return }
         check(.daily)
@@ -81,6 +94,7 @@ final class UpdateController: NSObject {
     }
 
     func runner() -> UpdateCheck.Runner? {
+        guard Self.supportsOfficialUpdates else { return nil }
         guard let cmd = try? BrainLaunch.pythonCommand(
             UpdateCheck.module, install: BrainProcess.readInstall(), bundlePath: appURL.path,
             uvCandidates: BrainProcess.uvCandidates, exists: { FileManager.default.fileExists(atPath: $0) })
@@ -110,6 +124,10 @@ final class UpdateController: NSObject {
 
     /// The menu item's action: what the next step is depends on the phase.
     @objc func menuAction() {
+        guard Self.supportsOfficialUpdates else {
+            tell(Self.intelUpdateNotice, releases: nil)
+            return
+        }
         switch phase {
         case .idle: check(.user)
         case .available(let o): askToDownload(o)
@@ -123,6 +141,7 @@ final class UpdateController: NSObject {
     // MARK: - Steps
 
     func check(_ trigger: UpdateCheck.Trigger) {
+        guard Self.supportsOfficialUpdates else { return }
         guard phase == .idle, UpdateCheck.shouldCheck(trigger, dailyOptIn: state.updateDaily, lastCheck: lastCheck) else { return }
         guard let r = runner() else {
             if trigger == .user { fail(BrainLaunch.notInstalledMessage, releases: nil) }
@@ -142,6 +161,7 @@ final class UpdateController: NSObject {
     }
 
     func handle(_ outcome: UpdateCheck.Outcome, trigger: UpdateCheck.Trigger) {
+        guard Self.supportsOfficialUpdates else { return }
         switch UpdateCheck.next(after: outcome, trigger: trigger) {
         case .askToDownload:
             if case .available(let o) = outcome {
@@ -165,6 +185,7 @@ final class UpdateController: NSObject {
     }
 
     func askToDownload(_ o: UpdateCheck.Offer) {
+        guard Self.supportsOfficialUpdates else { return }
         state.updateNote = nil
         let a = alert("Freefall \(o.version) is available (you have \(o.current)). Download?",
                       "\(ByteCountFormatter.string(fromByteCount: o.asset.size, countStyle: .file)) from GitHub. "
@@ -178,6 +199,7 @@ final class UpdateController: NSObject {
     }
 
     func download(_ o: UpdateCheck.Offer) {
+        guard Self.supportsOfficialUpdates else { return }
         guard let r = runner() else { return fail(BrainLaunch.notInstalledMessage, releases: nil) }
         phase = .downloading(o, percent: 0)
         let dir = installer.updatesDir.path, current = self.current, app = appURL, installer = self.installer
@@ -217,6 +239,7 @@ final class UpdateController: NSObject {
     }
 
     func askToRestart(_ o: UpdateCheck.Offer, _ s: UpdateInstaller.Staged) {
+        guard Self.supportsOfficialUpdates else { return }
         var info = "Freefall \(o.version) is downloaded and verified. Freefall quits and opens again."
         if let note = s.note { info += "\n\n" + note }
         let a = alert("Ready. Restart and install?", info, buttons: ["Restart", "Later"], safeDefault: 1)
@@ -229,6 +252,7 @@ final class UpdateController: NSObject {
     }
 
     func install(_ s: UpdateInstaller.Staged) {
+        guard Self.supportsOfficialUpdates else { return }
         guard !appURL.path.contains("/AppTranslocation/") else {
             return fail("macOS is running Freefall from a temporary copy. Move Freefall to Applications, open it "
                         + "from there, then check again.", releases: nil)
@@ -261,6 +285,7 @@ final class UpdateController: NSObject {
     // MARK: - Rollback
 
     func brainResult(ok: Bool) {
+        guard Self.supportsOfficialUpdates else { return }
         if case .offerRollback = installer.recordBrain(ok: ok, version: current) {
             changed()
             DispatchQueue.main.async { self.askToRollback() }
@@ -268,6 +293,7 @@ final class UpdateController: NSObject {
     }
 
     func askToRollback() {
+        guard Self.supportsOfficialUpdates else { return }
         guard let old = installer.rollbackVersion else { return }
         let a = alert("Go back to Freefall \(old)?",
                       "Freefall \(current)'s brain did not start twice in a row. Going back restores the version you "

@@ -6,7 +6,7 @@
 #   scripts/install.sh --brain    only the Python brain (no Swift build)
 #   scripts/install.sh --open     open Freefall.app when done
 #
-# Needs macOS 14+, the Command Line Tools (Swift 6) and Python 3.11+ (or uv,
+# Needs macOS 13.3+, the Command Line Tools (Swift 6) and Python 3.11+ (or uv,
 # which fetches Python for you). Installs pinned dependencies only, into
 # .venv inside this folder. Writes one small file that tells the app where
 # its brain lives: ~/Library/Application Support/Freefall/brain.json.
@@ -33,7 +33,10 @@ START=$(date +%s)
 
 [ "$(uname -s)" = Darwin ] || fail "Freefall runs on macOS only."
 MACOS_MAJOR=$(sw_vers -productVersion | cut -d. -f1)
-[ "$MACOS_MAJOR" -ge 14 ] || fail "Freefall needs macOS 14 or newer (this Mac has $(sw_vers -productVersion))."
+MACOS_MINOR=$(sw_vers -productVersion | cut -d. -f2)
+if [ "$MACOS_MAJOR" -lt 13 ] || { [ "$MACOS_MAJOR" -eq 13 ] && [ "$MACOS_MINOR" -lt 3 ]; }; then
+  fail "Freefall needs macOS 13.3 or newer (this Mac has $(sw_vers -productVersion))."
+fi
 
 # ---------------------------------------------------------------- Python brain
 step "Python brain (.venv)"
@@ -65,7 +68,7 @@ echo "    $("$VENV/bin/python" --version) at $VENV"
 # here when this Python has its wheels (3.12 or 3.13). Nothing installs Python
 # packages later: Settings > Voice only downloads the model files.
 TARGET="$ROOT"
-if "$VENV/bin/python" -c 'import sys; sys.exit(0 if (3, 12) <= sys.version_info[:2] < (3, 14) else 1)' 2>/dev/null; then
+if [ "$(uname -m)" != x86_64 ] && "$VENV/bin/python" -c 'import sys; sys.exit(0 if (3, 12) <= sys.version_info[:2] < (3, 14) else 1)' 2>/dev/null; then
   TARGET="$ROOT[local-stt]"
 fi
 if [ -n "$UV" ]; then
