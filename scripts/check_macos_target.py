@@ -53,6 +53,11 @@ def parse_load_commands(output: str) -> dict[str, list[str]]:
             result["minimum_versions"].append(field("version"))
         elif command.startswith("LC_VERSION_MIN_"):
             raise ValueError(f"not a macOS binary: {command}")
+        elif command == "LC_ID_DYLIB":
+            # A library's own install-name is metadata, not a file dyld loads.
+            # Delocated wheels can keep /DLC/... here while every LOAD_DYLIB
+            # correctly points at @loader_path. Audit actual loads below.
+            continue
         elif command == "LC_RPATH" or command.endswith("_DYLIB") or command == "LC_LOAD_DYLINKER":
             name = field("path" if command == "LC_RPATH" else "name")
             match = re.fullmatch(r"(.+?)\s+\(offset \d+\)", name)

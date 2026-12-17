@@ -466,6 +466,11 @@ def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
     log(f"brain installed with {len(rows)} hash-locked dependencies")
     strip_install_paths(brain / "python")
 
+    relocations = []
+    if INTEL:
+        from intel_wheels import remove_unused_build_rpaths
+
+        relocations = remove_unused_build_rpaths(brain / "python")
     prune(brain / "python")
     # Byte-compile once at build time. unchecked-hash: the cache stays valid
     # wherever the app is copied, and the brain runs with -B so it never
@@ -506,6 +511,8 @@ def stage(app: Path, cache: Path, root: Path = ROOT) -> Path:
         "freefall": {"version": _project_version(root), "commit": git_head(root)},
         "dependencies": rows,
     }
+    if INTEL:
+        manifest["relocations"] = relocations
     (brain / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     shutil.rmtree(work, ignore_errors=True)  # manifest.json keeps what the pip report said
     smoke(py)

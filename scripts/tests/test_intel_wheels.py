@@ -14,6 +14,31 @@ import intel_wheels as intel  # noqa: E402
 
 
 class IntelWheelTests(unittest.TestCase):
+    def test_only_nonexistent_vendor_rpaths_are_removed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = root / "runtime"
+            runtime.mkdir()
+            binary = runtime / "libjpeg.dylib"
+            binary.write_bytes(bytes.fromhex("cffaedfe"))
+            vendor_path = root / "vendor-build"
+            output = (
+                "Load command 0\n cmd LC_VERSION_MIN_MACOSX\n version 10.13\n"
+                f"Load command 1\n cmd LC_RPATH\n path {vendor_path} (offset 12)\n"
+            )
+            with patch.object(intel.subprocess, "run", return_value=type("Result", (), {"stdout": output})()) as run:
+                changes = intel.remove_unused_build_rpaths(runtime)
+                self.assertEqual(len(changes), 1)
+                self.assertEqual(changes[0]["file"], "libjpeg.dylib")
+                self.assertNotIn(str(vendor_path), json.dumps(changes))
+                self.assertIn("-delete_rpath", run.call_args_list[1].args[0])
+                self.assertIn("codesign", run.call_args_list[2].args[0][0])
+            vendor_path.mkdir()
+            with patch.object(intel.subprocess, "run", return_value=type("Result", (), {"stdout": output})()) as run:
+                with self.assertRaisesRegex(SystemExit, "cannot discard"):
+                    intel.remove_unused_build_rpaths(runtime)
+                self.assertEqual(run.call_count, 1)
+
     def test_a_download_with_the_wrong_digest_is_deleted(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / "source.tar.gz"

@@ -54,6 +54,15 @@ def test_legacy_version_command_is_supported():
     assert target.check_output(LEGACY, BINARY, APP)["errors"] == []
 
 
+def test_a_delocated_library_id_is_not_a_loaded_dependency():
+    own_id = "Load command 3\n cmd LC_ID_DYLIB\n name /DLC/PIL/.dylibs/libjpeg.dylib (offset 24)\n"
+    assert target.check_output(BUILD + own_id, BINARY, APP)["errors"] == []
+    actual_load = own_id.replace("LC_ID_DYLIB", "LC_LOAD_WEAK_DYLIB")
+    assert any(
+        "unsafe dependencies" in error for error in target.check_output(BUILD + actual_load, BINARY, APP)["errors"]
+    )
+
+
 @pytest.mark.parametrize("minimum", ["13.3.1", "13.10", "14.0"])
 def test_newer_deployment_target_is_rejected(minimum):
     result = target.check_output(BUILD.replace("minos 13.3", f"minos {minimum}"), BINARY, APP)

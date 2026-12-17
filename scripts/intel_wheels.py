@@ -7,6 +7,7 @@ stay unchanged; build tools and source archives are fixed here as well.
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import shutil
 import subprocess
@@ -29,6 +30,43 @@ MATURIN_HASHES = (
     "f3306078070c1508fd715b9116070cbcaff5959024272a9f1e6f5cb29768b86c",
 )
 TARGET = "13.3"
+
+
+def remove_unused_build_rpaths(runtime: Path) -> list[dict[str, str]]:
+    """Remove nonexistent vendor build search paths before the final signature.
+
+    Actual linked dependencies stay untouched and must pass the final audit.
+    A real external directory is refused instead of silently changing a load.
+    """
+    from check_macos_target import MACHO_MAGIC, allowed_path, parse_load_commands
+
+    changes = []
+    for binary in sorted(runtime.rglob("*")):
+        if binary.is_symlink() or not binary.is_file():
+            continue
+        with binary.open("rb") as stream:
+            if stream.read(4) not in MACHO_MAGIC:
+                continue
+        output = subprocess.run(
+            ["/usr/bin/otool", "-arch", "x86_64", "-l", str(binary)],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        for path in parse_load_commands(output)["rpaths"]:
+            if allowed_path(path, binary, runtime):
+                continue
+            if not path.startswith("/") or Path(path).exists():
+                raise SystemExit(f"error: cannot discard a live or relative external RPATH in {binary.name}")
+            subprocess.run(["/usr/bin/install_name_tool", "-delete_rpath", path, str(binary)], check=True)
+            subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(binary)], check=True)
+            changes.append(
+                {
+                    "file": binary.relative_to(runtime).as_posix(),
+                    "removed_rpath_sha256": hashlib.sha256(path.encode()).hexdigest(),
+                }
+            )
+    return changes
 
 
 def requirement(name: str, version: str, hashes: list[str] | tuple[str, ...]) -> str:
