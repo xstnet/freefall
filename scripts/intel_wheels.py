@@ -165,6 +165,9 @@ def prepare(py: Path, work: Path, pins: dict[str, str], lock_path: Path, env: di
     source = work / f"openssl-{OPENSSL_VERSION}"
     # The compiled default directories must not contain runner paths.
     # DESTDIR stages the fixed prefix privately; only static archives link.
+    # OpenSSL embeds its CFLAGS in compiler_flags[]. Unlike Rust debug paths,
+    # a prefix-map argument would itself leak the build root in that string.
+    openssl_env = dict(build_env, CFLAGS=f"-mmacosx-version-min={TARGET} -g0")
     subprocess.run(
         [
             "perl",
@@ -178,10 +181,10 @@ def prepare(py: Path, work: Path, pins: dict[str, str], lock_path: Path, env: di
             "--libdir=lib",
         ],
         cwd=source,
-        env=build_env,
+        env=openssl_env,
         check=True,
     )
-    subprocess.run(["make", "-j4"], cwd=source, env=build_env, check=True)
+    subprocess.run(["make", "-j4"], cwd=source, env=openssl_env, check=True)
     subprocess.run(["make", "install_sw", f"DESTDIR={work / 'openssl-stage'}"], cwd=source, env=build_env, check=True)
     build_env["OPENSSL_DIR"] = str(work / "openssl-stage/freefall/openssl")
 
@@ -205,7 +208,7 @@ def prepare(py: Path, work: Path, pins: dict[str, str], lock_path: Path, env: di
             "-r",
             str(build_lock),
         ],
-        env=build_env,
+        env=openssl_env,
         check=True,
     )
     subprocess.run(

@@ -104,6 +104,8 @@ class IntelWheelTests(unittest.TestCase):
             self.assertIn("--no-build-isolation", build_command)
             self.assertEqual(options["env"]["OPENSSL_STATIC"], "1")
             self.assertEqual(options["env"]["MACOSX_DEPLOYMENT_TARGET"], "13.3")
+            openssl_options = next(options for command, options in calls if "Configure" in command)
+            self.assertNotIn("prefix-map", openssl_options["env"]["CFLAGS"])
             self.assertFalse(list(wheelhouse.glob("maturin-*.whl")))
             crypto = next(wheelhouse.glob("cryptography-*.whl"))
             self.assertIn(intel.sha256(crypto), built_lock.read_text())
